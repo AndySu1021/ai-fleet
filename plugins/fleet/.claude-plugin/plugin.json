@@ -1,0 +1,6 @@
+{
+  "name": "fleet",
+  "version": "0.8.0",
+  "description": "從需求到 MR 的 AI 開發流程：釐清、規格、計畫、TDD、e2e、審核與 retro。適用 Go、MySQL、Redis、Kafka 與 GitLab。",
+  "author": { "name": "Fleet Team" }
+}

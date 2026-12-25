@@ -1,0 +1,73 @@
+//go:build e2e
+
+// Package e2e 只透過對外介面測試整個系統。用 scripts/e2e.sh 執行。
+package e2e
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"testing"
+	"time"
+)
+
+var (
+	baseURL = os.Getenv("BASE_URL")
+	client  = &http.Client{Timeout: 10 * time.Second}
+)
+
+func TestMain(m *testing.M) {
+	if err := waitReady(60 * time.Second); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(m.Run())
+}
+
+func waitReady(limit time.Duration) error {
+	deadline := time.Now().Add(limit)
+	var last error
+	for time.Now().Before(deadline) {
+		resp, err := client.Get(baseURL + "/healthz")
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return nil
+			}
+			err = fmt.Errorf("status %d", resp.StatusCode)
+		}
+		last = err
+		time.Sleep(500 * time.Millisecond)
+	}
+	return fmt.Errorf("API 在 %s 內沒有就緒：%w", limit, last)
+}
+
+// eventually 在期限內重複檢查，用於非同步流程。
+func eventually(t *testing.T, limit time.Duration, check func() error) {
+	t.Helper()
+	deadline := time.Now().Add(limit)
+	for {
+		err := check()
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("等待 %s 後仍不符合：%v", limit, err)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+func TestHealth(t *testing.T) {
+	eventually(t, 5*time.Second, func() error {
+		resp, err := client.Get(baseURL + "/healthz")
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("status %d", resp.StatusCode)
+		}
+		return nil
+	})
+}

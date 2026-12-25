@@ -1,0 +1,35 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(fleetctl *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git fetch *)",
+      "Bash(git switch *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(git rev-parse *)",
+      "Bash(go test *)",
+      "Bash(go vet *)",
+      "Bash(go build *)",
+      "Bash(gofmt *)",
+      "Bash(glab mr create *)",
+      "Bash(glab mr view *)",
+      "Bash(glab ci status *)"
+    ],
+    "ask": [
+      "Bash(fleetctl approve *)",
+      "Bash(fleetctl bounce-reset *)",
+      "Bash(fleetctl compat-allow *)",
+      "Bash(fleetctl security-allow *)",
+      "Bash(fleetctl repro --skip *)"
+    ],
+    "deny": [
+      "Read(.env)",
+      "Read(.env.*)"
+    ]
+  }
+}
