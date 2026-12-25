@@ -2,12 +2,14 @@
   "artifacts_dir": "tmp/fleet",
   "main_branch": "__MAIN_BRANCH__",
   "require_worktree": true,
-  "branch_prefix": "fleet/",
+  "base_branches": [],
+  "branch_name": "fleet/{key}-{slug}",
   "jira_base_url": "",
   "max_bounces": 3,
   "api_spec": "",
   "e2e": true,
   "commands": {
+    "generate": "",
     "unit": "go vet ./... && go test -race ./...",
     "e2e": "sh scripts/e2e.sh",
     "api_spec": ""

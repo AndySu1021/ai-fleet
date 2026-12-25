@@ -22,6 +22,8 @@ argument-hint: "[PROJ-123 或一句話需求]"
 3. **建立**（bug 在最後加上 `--bug`）：
    - 有票：`fleetctl new PROJ-123 <英文短名>`
    - 沒票：`fleetctl new - <英文短名>`
+   - 專案有多個 release 分支時，`fleetctl new` 會列出可選的分支。先看票的 Fix Version 或標題，再請使用者確認，加上 `--base <分支>` 重新執行。
+     之後改到別的 release 時用 `fleetctl base <分支>`。
 4. **保存原始需求**到 `source.md`：
    - 有票：用 Atlassian MCP 讀類型、標題、描述、驗收條件、留言、連結的票，記下讀取時間與票的更新時間。需要登入時，請使用者執行 `/mcp`。讀不到就請使用者貼上內容。
    - 沒票：逐字記下使用者的原話。

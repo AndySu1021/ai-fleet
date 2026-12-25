@@ -5,6 +5,26 @@
 Claude Code plugin：把需求從 Jira 票或一句話，帶到測試與審核都通過的 GitLab MR。
 適用 Go、MySQL、Redis、Kafka，以及自架的 GitLab（免費版即可）。
 
+## 換一個專案也能用嗎
+
+plugin 只包含流程與關卡，不包含任何專案的規則。專案自己的事放在該專案的 repo：
+
+| 放在哪裡 | 內容 |
+|---|---|
+| `CLAUDE.md` | 架構、寫法、命名、上線環境。**和 plugin 的通用建議衝突時，以它為準** |
+| `.fleet/config.json` | 指令、分支規則、API 定義檔位置、要開哪些檢查 |
+| `.fleet/rules/`、`.fleet/glossary.md` | 使用過程中學到、你核准過的規則 |
+
+換專案時執行一次 `/fleet:init`，不用改 plugin。
+
+| 專案 | 能不能用 |
+|---|---|
+| Go 後端，單一服務或一個 repo 多個服務 | 可以 |
+| 單一主分支，或從多個 release 分支開發 | 可以 |
+| 沒有 Jira、Swagger、Docker、Redis 或 Kafka | 可以，相關步驟會略過，MR 會寫明沒檢查什麼 |
+| 前端或其他語言 | **目前不行**。安全掃描、bug 重現、新增函式盤點都是針對 Go 寫的 |
+| GitHub、GitLab 以外的平台 | **目前不行**。開 MR 用的是 `glab` |
+
 ## 需要先安裝
 
 - Claude Code 2.1.295 以上（`claude --version` 查看）、git 2.36 以上、jq
@@ -61,6 +81,11 @@ claude plugin list          # 確認版本號
 它只會補上缺少的檔案、`.gitignore` 與 git 的 pre-push hook，不會覆蓋你們改過的設定。
 完成後 commit 並合併到主分支，因為新的 worktree 是從遠端主分支建立的。
 
+### 從 0.8.0 更新到 0.9.0
+
+更新 plugin 即可，原本的設定都能繼續用。需要時再加上新的設定，見「專案設定」。
+`CLAUDE.md` 要寫明上線環境（新舊版會不會同時執行、共用哪些資料），plugin 不再內建這些假設，沒寫時用最保守的方式判斷。
+
 ### 從 0.7.0 更新到 0.8.0
 
 只要更新 plugin，不用改專案。沒有設定 `e2e` 時維持開啟。
@@ -92,6 +117,29 @@ claude
 ```
 
 會依專案調整設定並實際跑一次測試，完成後把產生的檔案 commit 並合併到主分支。需求文件不會放進 `docs/`。
+
+## 專案設定
+
+`.fleet/config.json` 合併後才生效。以下都可以省略：
+
+| 設定 | 用途 | 範例 |
+|---|---|---|
+| `base_branches` | 從多個 release 分支開發。設定後，建立需求時要選從哪一個開始，MR 也開到同一個，這些分支都受保護 | `["release/*"]` |
+| `branch_name` | 需求分支的名稱。可用 `{key}`、`{slug}`、`{type}`（feat 或 fix）、`{base}`（基準分支最後一段） | `"{base}/{type}/{key}_{slug}"` |
+| `api_spec` | API 定義檔，可以是清單，可用 `*` 與 `**`。支援 JSON 與 swag 產生的 `docs.go` | `["cmd/*/docs/swagger.json"]` |
+| `commands.generate` | commit 前要跑的產生指令。執行後檔案和 commit 的不同就不通過 | `"make allbuild"` |
+
+- 使用 release 分支時，設定與規則讀**該需求的基準分支**。每個 release 分支都要有 `.fleet/`，建議也合併到預設分支，之後開的 release 就會帶著。
+- 票改到下一個 release 時執行 `fleetctl base release/<新的>`，先前的檢查結果會作廢。
+
+### 補齊 CLAUDE.md
+
+```text
+> /fleet:conventions
+```
+
+它會找出 `CLAUDE.md` 漏寫、模糊、矛盾、過時，或和程式不一致的地方，附上證據與建議文字，**你同意的才會寫入**。
+平常開發時，角色發現慣例不清楚也會回報：影響這次做法的先問你，其他的在結束時整理成一個 MR 給你確認。
 
 ## 日常使用
 
@@ -128,7 +176,7 @@ AI 看不懂既有的函式、參數或欄位，而且答案會影響做法時�
 | 位置 | 內容 | 進 git |
 |---|---|---|
 | `tmp/fleet/<需求>/` | 原始需求、問題、規格、計畫、測試與審核紀錄 | 否，規格與結論會寫進 MR 描述 |
-| `.fleet/config.json` | 測試指令、主分支、e2e 開關、退回上限 | 是 |
+| `.fleet/config.json` | 指令、分支規則、API 定義、e2e 開關、退回上限 | 是 |
 | `.fleet/glossary.md` | 專案名詞與欄位說明 | 是 |
 | `.fleet/rules/`、`.fleet/decisions/`、`.fleet/retro/` | 學到的規則、決策、回顧 | 是 |
 
@@ -228,7 +276,7 @@ AI 看不懂既有的函式、參數或欄位，而且答案會影響做法時�
 
    ```bash
    tests/run.sh          # 約 2 分鐘
-   tests/mutate.sh       # 逐一弄壞每道檢查，確認測試抓得到，約 40 分鐘
+   tests/mutate.sh       # 逐一弄壞每道檢查，確認測試抓得到，約 1 小時
    tests/real-tools.sh   # 用真正的掃描工具，需要網路
    claude plugin validate ./plugins/fleet
    ```

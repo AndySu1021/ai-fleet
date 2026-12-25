@@ -16,7 +16,9 @@ usage() {
 用法：
   需求
     init                              在專案放入範本（不覆蓋既有檔案）
-    new <JIRA-123|-> <slug> [--bug]   建立需求或 bug，沒有票就用 -
+    new <JIRA-123|-> <slug> [--bug] [--base <分支>]
+                                      建立需求或 bug，沒有票就用 -
+    base <分支>                       更換基準分支，例如改到下一個 release
     use <JIRA-123|slug|完整名稱>      切換或接續既有需求
     type <feature|bug>                規格核准前更正類型
     status                            目前進度、還缺什麼、下一步
@@ -47,7 +49,7 @@ need_project() {
   local rc=0; fleet_load "$PWD" || rc=$?
   [ $rc != 1 ] || die "這個專案還沒初始化，請先執行 /fleet:init"
   [ $rc != 2 ] || die ".fleet/config.json 不是有效的 JSON"
-  [ $rc != 3 ] || die "找不到 .fleet/config.json 的 main_branch 指定的分支，請修正設定或執行 git fetch"
+  [ $rc != 3 ] || die "找不到 .fleet/config.json 的 main_branch 或這個需求的基準分支（fleetctl base）。請修正，或執行 git fetch"
   install_hook quiet || true
 }
 need_feature() { need_project; F=$(feature_dir) || die "沒有進行中的需求，請先執行 /fleet:start"; }
@@ -92,9 +94,14 @@ features_of() {
     for r in "refs/heads/$b" "refs/remotes/origin/$b"; do
       tip=$(git -C "$ROOT" rev-parse -q --verify "$r") || continue
       mb=$(git -C "$ROOT" merge-base "$tip" "$1" 2>/dev/null) || continue
-      git -C "$ROOT" merge-base --is-ancestor "$mb" "$MAIN_REF" || { echo "$d"; break; }
+      in_base "$mb" || { echo "$d"; break; }
     done
   done
+}
+# 建立過的需求分支名稱存在 git 設定裡，需求文件被刪掉後仍認得出來
+is_fleet_branch() {
+  case $1 in "$(cfg '.branch_prefix // "fleet/"')"*) return 0 ;; esac
+  git -C "$ROOT" config --get-all fleet.branch 2>/dev/null | has_line "$1"
 }
 cmd_pre_push() {
   # git 執行 hook 時會設定 GIT_DIR 等變數，會干擾後面的指令
@@ -110,15 +117,15 @@ cmd_pre_push() {
     case $rref in fleet-retro/*)
       miss=$(retro_problems "$lsha"); [ -z "$miss" ] || { echo "fleet：${miss}" >&2; bad=1; }; continue ;; esac
     own=$(features_of "$lsha") || { bad=1; continue; }
-    case $rref in "$(cfg '.branch_prefix // "fleet/"')"*)
-      if [ -z "$own" ] && [ -n "${CLAUDECODE:-}" ] && [ "$(git -C "$ROOT" rev-list -1 "$MAIN_REF..$lsha")" != '' ]; then
-        echo "fleet：找不到 $rref 的需求紀錄，無法確認有沒有驗證過" >&2; bad=1; fi ;; esac
+    if [ -z "$own" ] && [ -n "${CLAUDECODE:-}" ] && is_fleet_branch "$rref" && ! in_base "$lsha"; then
+      echo "fleet：找不到 $rref 的需求紀錄，無法確認有沒有驗證過" >&2; bad=1; fi
     [ -n "$own" ] || continue
     if is_main_name "$rref"; then echo "fleet：需求的內容要經過 MR，不能直接 push 到主分支" >&2; bad=1; continue; fi
     # 從另一張票的分支接著做時會包含兩個需求。檢查是針對整個 commit，所以其中一個需求完整通過就可以
     all=; ok=
     while IFS= read -r d; do
       miss=$(mr_problems "$d" "$lsha" --draft)
+      use_base "$(feature_dir)" || true
       if [ -z "$miss" ]; then ok=1; break; fi
       all="$all
 fleet：$(basename "$d") 還不能 push：$miss"
@@ -186,10 +193,44 @@ find_feature() {
   hit=$(printf '%s' "$hit" | sort | tail -n 1 | cut -f2)
   [ -n "$hit" ] && echo "$hit"
 }
+base_choices() { # 可以選的基準分支，新的在前
+  local n
+  git -C "$ROOT" for-each-ref --sort=-version:refname --format='%(refname:lstrip=3)' refs/remotes/origin | while IFS= read -r n; do
+    while IFS= read -r p; do
+      # shellcheck disable=SC2254
+      [ -z "$p" ] || case $n in $p) echo "$n"; break ;; esac
+    done < <(printf '%s\n' "$BASES")
+  done
+}
+check_base() { # 分支
+  is_main_name "$1" || die "$1 不是可以使用的基準分支。請在 .fleet/config.json 的 base_branches 加上樣式，例如 release/*"
+  ! has_remote || git -C "$ROOT" fetch -q origin "$1" 2>/dev/null || die "GitLab 上找不到 ${1}，或無法連線"
+  git -C "$ROOT" rev-parse -q --verify "refs/remotes/origin/$1" >/dev/null || git -C "$ROOT" rev-parse -q --verify "refs/heads/$1" >/dev/null || die "找不到分支 $1"
+}
+# 依 branch_name 樣板組出分支名稱，沒有設定時是 branch_prefix 加上需求名稱
+branch_name() { # id key slug type base
+  local t d n=1 b; t=$(cfg '.branch_name // empty')
+  if [ -z "$t" ]; then b=$(cfg '.branch_prefix // "fleet/"')$1
+  else
+    [ -n "$2" ] || { t=${t//\{key\}_/}; t=${t//\{key\}-/}; }
+    t=${t//\{key\}/$2}; t=${t//\{slug\}/$3}; t=${t//\{base\}/${5##*/}}
+    t=${t//\{type\}/$([ "$4" = bug ] && echo fix || echo feat)}; b=$t
+  fi
+  t=$b
+  while git -C "$ROOT" rev-parse -q --verify "refs/heads/$b" >/dev/null || git -C "$ROOT" rev-parse -q --verify "refs/remotes/origin/$b" >/dev/null ||
+    git -C "$ROOT" config --get-all fleet.branch 2>/dev/null | has_line "$b"; do n=$((n + 1)); b=$t-$n; done
+  git check-ref-format --branch "$b" >/dev/null 2>&1 || die "分支名稱不合法：${b}。請檢查 branch_name"
+  ! is_main_name "$b" || die "分支名稱 $b 和受保護的分支衝突，請檢查 branch_name"
+  echo "$b"
+}
 cmd_new() {
   need_project
-  local key=${1:-} slug=${2:-} id prefix type=feature old i
-  case ${3:-} in --bug) type=bug ;; "") ;; *) die "不認得的參數：$3" ;; esac
+  local key=${1:-} slug=${2:-} id type=feature old i base='' b
+  [ $# -lt 2 ] || shift 2
+  while [ $# -gt 0 ]; do case $1 in
+    --bug) type=bug ;;
+    --base) base=${2:-}; [ -n "$base" ] || die "--base 要指定分支"; shift ;;
+    *) die "不認得的參數：$1" ;; esac; shift; done
   [[ $slug =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "slug 只能用小寫英數與 -，例如 export-csv"
   if [ "$key" = - ]; then key=; id=$(date +%Y%m%d)-$slug
   elif [[ $key =~ ^[A-Z][A-Z0-9_]*-[0-9]+$ ]]; then id=$key-$slug
@@ -202,16 +243,39 @@ cmd_new() {
     die "$(basename "$old") 已經存在，請用 fleetctl use ${key:-$slug} 接續"
   fi
   busy_here
+  use_base || true
+  if [ -z "$base" ] && [ -n "$BASES" ]; then
+    git -C "$ROOT" fetch -q origin 2>/dev/null || true
+    die "請用 --base 指定從哪個分支開始，並先向使用者確認。最近的有：$(base_choices | awk 'NR <= 5 { printf "%s ", $0 }')"
+  fi
+  # 沒有指定時不記錄，跟著設定的主分支走
+  [ -z "$base" ] || check_base "$base"
   i=1; old=$id
   while [ -e "$ART/$id" ] || [ -e "$MAIN_ART/$id" ]; do i=$((i + 1)); id=$old-$i; done
   F=$ART/$id; mkdir -p "$F/evidence"
-  prefix=$(cfg '.branch_prefix // "fleet/"')
-  jq -n --arg id "$id" --arg key "$key" --arg b "$prefix$id" --arg t "$(now)" --arg ty "$type" --arg w "$ROOT" \
-    '{id:$id,worktree:$w,type:$ty,jira:$key,branch:$b,phase:"clarify",spec_sha:"",bounces:0,bounce_log:[],created:$t}' | write_json "$F/state.json"
+  jq -n --arg base "$base" '{base:$base}' | write_json "$F/state.json"
+  use_base "$F" || die "$base 的 .fleet/config.json 有問題"
+  b=$(branch_name "$id" "$key" "$slug" "$type" "$MAIN_NAME") || { rm -r "$F"; exit 1; }
+  jq -n --arg id "$id" --arg key "$key" --arg b "$b" --arg base "$base" --arg t "$(now)" --arg ty "$type" --arg w "$ROOT" \
+    '{id:$id,worktree:$w,type:$ty,jira:$key,branch:$b,base:$base,phase:"clarify",spec_sha:"",bounces:0,bounce_log:[],created:$t}' | write_json "$F/state.json"
   cp "$PLUGIN"/skills/start/templates/*.md "$F/"
   [ "$type" != bug ] || cp "$PLUGIN/skills/diagnose/template.md" "$F/spec.md"
   echo "$id" >"$ART/.current"
-  echo "已建立 $ART_REL/$id"
+  git -C "$ROOT" config --add fleet.branch "$b"; [ -z "$base" ] || git -C "$ROOT" config fleet.base "$base"
+  echo "已建立 $ART_REL/${id}，分支 ${b}，從 $MAIN_REF 開始"
+}
+cmd_base() {
+  # 原本的基準分支可能已經被刪除，這時仍要能更換
+  local rc=0 k; fleet_load "$PWD" || rc=$?
+  [ $rc = 3 ] || need_project
+  F=$(feature_dir) || die "沒有進行中的需求"
+  [ -n "${1:-}" ] || die "請指定分支。最近的有：$(base_choices | awk 'NR <= 5 { printf "%s ", $0 }')"
+  check_base "$1"
+  state_set "$F" '.base=$b' --arg b "$1"; git -C "$ROOT" config fleet.base "$1"
+  # 比較的範圍變了，先前的結果不能沿用
+  for k in $CHECKS e2e review repro-pass; do rm -f "$F/evidence/$k.json"; done
+  use_base "$F" || die "$1 的 .fleet/config.json 有問題"
+  echo "基準分支已改為 ${MAIN_REF}。請讓分支只留下這個需求的 commit（例如 git rebase --onto），再重新檢查與審核"
 }
 cmd_use() {
   need_project
@@ -259,7 +323,7 @@ cmd_status() {
 目錄：$ART_REL/$(basename "$F")
 階段：$(state_get "$F" .phase)
 工作目錄：$ROOT
-主分支：$MAIN_REF
+基準分支：${MAIN_REF}（MR 開到 ${MAIN_NAME}）
 分支：$(state_get "$F" .branch)（目前在 $(git -C "$ROOT" branch --show-current)）
 未回答：擋開工 $(open_questions "$F" 擋開工 | grep -c . || true) 題，可假設 $(open_questions "$F" 可假設 | grep -c . || true) 題
 退回：$(jq -r .bounces "$F/state.json") / $(cfg '.max_bounces // 3')
@@ -268,7 +332,7 @@ cmd_status() {
   規格已核准 $(mark spec_approved "$F")　單元測試 $(mark evidence_ok "$F" unit)　安全 $(mark evidence_ok "$F" security)　e2e $([ -n "$E2E" ] && mark evidence_ok "$F" e2e || echo 已關閉)　乾淨環境驗證 $(mark all_verified "$F")　審核 $(mark evidence_ok "$F" review)
 EOF
   if is_bug "$F"; then echo "  bug 已重現 $(mark test -f "$F/evidence/repro.json")　修正後重現測試通過 $(mark repro_at "$F" "$(head_sha)")"; fi
-  [ -z "$(cfg '.api_spec // empty')" ] && echo "注意：沒有設定 api_spec，API 兼容性與登入標示沒有檢查"
+  [ -z "$(api_specs)" ] && echo "注意：沒有設定 api_spec，API 兼容性與登入標示沒有檢查"
   [ -z "$bad" ] || echo "questions.md 有看不懂的行：
 $bad"
   if [ -f "$F/evidence/.blocked" ]; then echo "rd 回報無法繼續：$(cat "$F/evidence/.blocked")"; fi
@@ -296,6 +360,10 @@ cmd_rules() {
   need_project
   local f
   [ -n "${1:-}" ] || die "請指定角色"
+  # 沒有進 git 的個人規則只存在主工作目錄
+  for f in "$ROOT/CLAUDE.local.md" "$MAIN/CLAUDE.local.md"; do
+    [ ! -f "$f" ] || { printf '另外請讀 %s，和 CLAUDE.md 衝突時以它為準\n\n' "$f"; break; }
+  done
   git -C "$ROOT" show "$MAIN_REF:.fleet/rules/$1.md" 2>/dev/null || echo "（沒有 $1 的專案規則）"
   if f=$(git -C "$ROOT" show "$MAIN_REF:.fleet/glossary.md" 2>/dev/null); then printf '\n%s\n' "$f"; fi
   [ "$1" = lead ] || [ "$1" = planner ] || return 0
@@ -326,8 +394,9 @@ cmd_approve() {
 }
 
 # ---- 檢查 ----
+api_specs() { cfg '.api_spec | if type == "array" then .[] else . // empty end | select(. != "")'; } # 一行一個，可用萬用字元
 fcheck() { # 子指令 dir base [參數…]。沒有看到結尾的 OK 就算失敗
-  local cmd=$1 dir=$2 base=$3 out spec; shift 3; spec=$(cfg '.api_spec // empty')
+  local cmd=$1 dir=$2 base=$3 out spec; shift 3; spec=$(api_specs)
   out=$(cd "$PLUGIN/tools/fleetcheck" && GOFLAGS='' GOWORK=off go run . "$cmd" -repo "$dir" -base "$base" -spec "$spec" "$@") || return 1
   [ "$(printf '%s\n' "$out" | tail -n 1)" = OK ] || { echo "檢查沒有完整結束" >&2; return 1; }
   printf '%s\n' "$out"
@@ -388,6 +457,13 @@ save_evidence() { # 檔名 PASS|FAIL clean [指令]
   jq -n --arg s "$(head_sha)" --arg r "$2" --arg c "${4:-}" --arg t "$(now)" --argjson cl "$3" \
     '{sha:$s,result:$r,clean:$cl,command:$c,at:$t}' | write_json "$F/evidence/$1.json" || die "無法寫入檢查紀錄"
 }
+# 重新產生程式碼（wire、swagger、mock 等）後，內容必須和 commit 的一樣
+check_generated() { # dir
+  local g s; g=$(cfg '.commands.generate // empty'); [ -n "$g" ] || return 0
+  (cd "$1" && bash -c "$g") || { echo "commands.generate 執行失敗"; return 1; }
+  s=$(git -C "$1" -c core.quotepath=off status --porcelain --untracked-files=all) || return 1
+  [ -z "$s" ] || { echo "執行 commands.generate 後這些檔案和 commit 的不同，請確認後 commit："; printf '%s\n' "$s"; return 1; }
+}
 run_check() { # kind dir clean
   local kind=$1 dir=$2 clean=$3 c='' sha rc=0 log=$F/evidence/$1.log
   sha=$(head_sha)
@@ -395,7 +471,9 @@ run_check() { # kind dir clean
     security) check_security "$dir" >"$log" 2>&1 </dev/null || rc=$? ;;
     *)
       c=$(cfg ".commands.$kind // empty"); [ -n "$c" ] || die "主分支的 .fleet/config.json 沒有設定 commands.$kind"
-      (cd "$dir" && bash -c "$c") >"$log" 2>&1 </dev/null || rc=$?
+      : >"$log" || die "無法寫入檢查紀錄"
+      [ "$kind" != unit ] || check_generated "$dir" >>"$log" 2>&1 </dev/null || rc=$?
+      [ $rc != 0 ] || (cd "$dir" && bash -c "$c") >>"$log" 2>&1 </dev/null || rc=$?
       # 單元測試通過後順便檢查兼容性，這樣 rd 交件與開 MR 都一定會檢查到
       if [ "$rc" = 0 ] && [ "$kind" = unit ]; then check_compat "$dir" >>"$log" 2>&1 </dev/null || rc=$?; fi ;;
   esac
@@ -539,15 +617,28 @@ add_bounce() {
 }
 
 # ---- MR ----
+# retro 分支可能從任何一個 release 分支開出，取差異最少的那一個來比較
+nearest_base() { # commit
+  local n c best=$MAIN_REF min
+  min=$(distance "$MAIN_REF" "$1")
+  while IFS= read -r n; do
+    [ -n "$n" ] && c=$(distance "origin/$n" "$1") || continue
+    [ "$c" -ge "$min" ] || { min=$c; best=origin/$n; }
+  done < <(base_choices | awk 'NR <= 20')
+  echo "$best"
+}
+# 先比多出幾個 commit，相同時再比落後幾個。新的 release 通常包含舊的，只比前者會分不出來
+distance() { git -C "$ROOT" rev-list --left-right --count "$1...$2" | awk '{ print $2 * 1000000 + $1 }'; }
 retro_problems() { # commit
-  local extra leak
-  extra=$(changed_files "$MAIN_REF" "$1" | grep -Ev '^(\.fleet/(rules|decisions|retro)/|\.fleet/glossary\.md$|CLAUDE\.md$)' || true)
+  local extra leak ref; ref=$(nearest_base "$1")
+  extra=$(changed_files "$ref" "$1" | grep -Ev '^(\.fleet/(rules|decisions|retro)/|\.fleet/glossary\.md$|(.*/)?CLAUDE\.md$)' || true)
   [ -z "$extra" ] || printf 'retro 分支只能修改 .fleet 的 rules、decisions、retro、glossary.md 與 CLAUDE.md，多出：%s\n' "$extra"
-  leak=$(gdiff "$MAIN_REF...$1" | scan_text) || printf 'retro 內容含有機密，或 gitleaks 無法執行：\n%s\n' "$leak"
+  leak=$(gdiff "$ref...$1" | scan_text) || printf 'retro 內容含有機密，或 gitleaks 無法執行：\n%s\n' "$leak"
 }
 # 列出還不能 push 或開 MR 的原因，沒有問題就不輸出
 mr_problems() { # 需求目錄 commit [--draft]
   local d=$1 sha=$2 ref theirs ours same k x
+  use_base "$d" || printf '\n- 找不到基準分支 %s，或它的設定有問題' "$MAIN_NAME"
   if has_remote && ! git -C "$ROOT" fetch -q origin "$MAIN_NAME" 2>/dev/null; then
     printf '\n- 無法從 GitLab 取得最新的主分支，不能確認有沒有重疊的改動'
   fi
@@ -597,11 +688,11 @@ mr_text() { # 需求目錄
     if [ -f "$d/evidence/repro.json" ]; then
       jq -r 'if .result=="SKIPPED" then "- 重現：未自動重現，原因：\(.reason)" else "- 重現：`\(.test)` 在修正前的 \(.base) 失敗，修正後通過" end' "$d/evidence/repro.json"
     fi
-    [ -n "$(cfg '.api_spec // empty')" ] || echo "- **沒有檢查**：API 兼容性與登入標示（沒有設定 api_spec）"
+    [ -n "$(api_specs)" ] || echo "- **沒有檢查**：API 兼容性與登入標示（沒有設定 api_spec）"
     [ -n "$E2E" ] || echo "- **沒有檢查**：e2e（主分支設定關閉）"
     for k in $(cfg '(.skip_checks // [])[]'); do echo "- **沒有檢查**：${k}（主分支設定略過）"; done
     for k in compat security; do
-      gdiff -U0 "$MAIN_REF...HEAD" -- ".fleet/$k-allow.txt" 2>/dev/null | sed -n "s/^+\([^+#]\)/- **已同意的例外（${k}）**：\1/p"
+      gdiff -U0 "$MAIN_REF...$(state_get "$d" .branch)" -- ".fleet/$k-allow.txt" 2>/dev/null | sed -n "s/^+\([^+#]\)/- **已同意的例外（${k}）**：\1/p"
     done
     for k in $CHECKS review; do
       [ ! -f "$d/evidence/$k.json" ] || jq -r --arg k "$k" '"- \($k)：\(.result)\(if .clean then "（全新 checkout）" else "" end)，\(.sha)，\(.at)"' "$d/evidence/$k.json"
@@ -630,6 +721,7 @@ case $cmd in
   new) cmd_new "$@" ;;
   use) cmd_use "$@" ;;
   type) cmd_type "$@" ;;
+  base) cmd_base "$@" ;;
   status) cmd_status ;;
   list) cmd_list ;;
   rules) cmd_rules "$@" ;;
@@ -650,6 +742,7 @@ case $cmd in
   # 給 hook 使用
   pre-push) cmd_pre_push ;;
   install-hook) rc=0; fleet_load "$PWD" || rc=$?; [ $rc != 1 ] || die "找不到 fleet 設定"; install_hook ;;
+  nearest-base) need_project; b=$(nearest_base "$(git -C "$ROOT" rev-parse "${1:-HEAD}")"); echo "${b#origin/}" ;;
   security-findings) need_project; security_findings "$1" "$(base_sha)" ;;
   owns) need_project; own=$(features_of "$(git -C "$ROOT" rev-parse "${1:-HEAD}")") || exit 0 # 無法判斷時當成是
     [ -n "$own" ] ;;

@@ -35,7 +35,46 @@ find_main_ref() {
 
 read_main_cfg() { CFG=; [ -z "$MAIN_REF" ] || CFG=$(git -C "$ROOT" show "$MAIN_REF:.fleet/config.json" 2>/dev/null) || CFG=; }
 valid_cfg() { printf '%s' "$CFG" | jq -e 'type == "object"' >/dev/null 2>&1; }
-is_main_name() { case $1 in "$MAIN_NAME"|main|master) return 0 ;; esac; return 1; }
+# 受保護、可以當成 MR 目標的分支：主分支，以及設定裡 base_branches 列出的樣式（例如 release/*）
+is_main_name() {
+  local p
+  case $1 in "$MAIN_NAME"|"${ROOT_REF#origin/}"|main|master) return 0 ;; esac
+  while IFS= read -r p; do
+    # shellcheck disable=SC2254 # 樣式要展開
+    [ -z "$p" ] || case $1 in $p) return 0 ;; esac
+  done < <(printf '%s\n' "$BASES")
+  return 1
+}
+# 切換成某個需求的基準分支，設定與規則也改讀那個分支。沒有指定需求時回到主分支
+use_base() { # [需求目錄]
+  local b=''
+  MAIN_REF=$ROOT_REF; CFG=$ROOT_CFG
+  [ -z "${1:-}" ] || b=$(state_get "$1" .base 2>/dev/null) || b=
+  if [ -n "$b" ] && [ "$b" != "${ROOT_REF#origin/}" ]; then
+    if git -C "$ROOT" rev-parse -q --verify "refs/remotes/origin/$b" >/dev/null; then MAIN_REF=origin/$b
+    elif git -C "$ROOT" rev-parse -q --verify "refs/heads/$b" >/dev/null; then MAIN_REF=$b
+    else MAIN_NAME=$b; apply_cfg; return 3; fi
+    read_main_cfg; [ -n "$CFG" ] || CFG=$ROOT_CFG
+  fi
+  MAIN_NAME=${MAIN_REF#origin/}
+  valid_cfg || { CFG='{}'; apply_cfg; return 2; }
+  apply_cfg
+}
+apply_cfg() {
+  # 只有明確寫 false 才關閉，寫錯時維持開啟
+  E2E=1; CHECKS="unit security e2e"
+  if [ "$(cfg '.e2e == false')" = true ]; then E2E=; CHECKS="unit security"; fi
+  BASES=$(printf '%s\n%s\n' "$ROOT_CFG" "$CFG" | jq -r '(.base_branches // [])[]' 2>/dev/null | sort -u) || BASES=
+}
+# commit 是否已經在某一個受保護的分支裡，也就是已經合併
+in_base() {
+  local n
+  [ -n "$MAIN_REF" ] && git -C "$ROOT" merge-base --is-ancestor "$1" "$MAIN_REF" && return 0
+  while IFS= read -r n; do
+    [ -z "$n" ] || [ "$n" = HEAD ] || ! is_main_name "$n" || return 0
+  done < <(git -C "$ROOT" for-each-ref --contains "$1" --format='%(refname:lstrip=3)' refs/remotes/origin)
+  return 1
+}
 
 # 設定 ROOT / MAIN / ART / CFG。
 # 回傳 1：專案沒有啟用 fleet。
@@ -48,9 +87,13 @@ fleet_load() {
   ROOT=$(cd "$ROOT" && pwd -P)
   COMMON=$(cd "$ROOT" && cd "$(git rev-parse --git-common-dir)" && pwd -P) || return 1
   case $COMMON in */.git) MAIN=${COMMON%/.git} ;; *) MAIN=$ROOT ;; esac
-  local want keep rc=0
+  local want keep rc=0 d
   MAIN_REF=$(find_main_ref) || MAIN_REF=
   read_main_cfg
+  if [ -z "$CFG" ] && want=$(git -C "$ROOT" config --get fleet.base); then
+    # 預設分支上沒有設定，但開過以 release 分支為基準的需求
+    CFG=$(git -C "$ROOT" show "origin/$want:.fleet/config.json" 2>/dev/null) || CFG=
+  fi
   if [ -z "$CFG" ]; then
     # 還沒合併進主分支，也就是正在初始化
     if [ -f "$ROOT/.fleet/config.json" ]; then CFG=$(cat "$ROOT/.fleet/config.json")
@@ -68,12 +111,17 @@ fleet_load() {
     [ -n "$CFG" ] || CFG=$keep
     valid_cfg || { CFG='{}'; rc=2; }
   fi
-  # 只有明確寫 false 才關閉，寫錯時維持開啟
-  E2E=1; CHECKS="unit security e2e"
-  if [ "$(cfg '.e2e == false')" = true ]; then E2E=; CHECKS="unit security"; fi
   ART_REL=$(cfg '.artifacts_dir // "tmp/fleet"'); ART_REL=${ART_REL%/}
   ART=$ROOT/$ART_REL; MAIN_ART=$MAIN/$ART_REL
-  MAIN_NAME=${MAIN_REF#origin/}
+  ROOT_REF=$MAIN_REF; ROOT_CFG=$CFG
+  d=$(feature_dir) || d=
+  if [ $rc != 0 ]; then use_base || true
+  elif use_base "$d"; then :
+  else
+    rc=$?
+    # 已結束的需求，基準分支被刪除是正常的
+    if [ "$(state_get "$d" .phase)" = done ]; then use_base || true; rc=0; fi
+  fi
   return $rc
 }
 cfg() { printf '%s' "$CFG" | jq -r "$1"; }
@@ -197,7 +245,7 @@ role_may() { # role 相對路徑；不行時印出原因並回傳 1
   case $1 in
     lead) case $2 in
         "$ART_REL"/*) return 0 ;;
-        .fleet/rules/*|.fleet/decisions/*|.fleet/retro/*|.fleet/glossary.md|CLAUDE.md)
+        .fleet/rules/*|.fleet/decisions/*|.fleet/retro/*|.fleet/glossary.md|CLAUDE.md|*/CLAUDE.md)
           case $(git -C "$ROOT" branch --show-current) in fleet-retro/*) return 0 ;; esac
           echo "規則要由使用者核准才生效，只能在 fleet-retro/ 分支修改"; return 1 ;;
       esac; echo "產品程式碼請交給 rd"; return 1 ;;
@@ -207,7 +255,7 @@ role_may() { # role 相對路徑；不行時印出原因並回傳 1
         *_test.go|testdata/*|*/testdata/*|test/*|compose.e2e.yml|scripts/e2e.sh|"$ART_REL"/*/qa-report.md) return 0 ;;
       esac; echo "只能改測試與 qa-report.md，產品問題請回報 FAIL"; return 1 ;;
     rd) case $2 in
-        "$ART_REL"/*|.fleet/*|.claude/*|CLAUDE.md) echo "規格與流程檔案不歸 rd 管，有問題請回報 BLOCKED"; return 1 ;;
+        "$ART_REL"/*|.fleet/*|.claude/*|CLAUDE.md|*/CLAUDE.md) echo "規格與流程檔案不歸 rd 管，有問題請回報 BLOCKED"; return 1 ;;
         test/e2e/*|scripts/e2e.sh|compose.e2e.yml)
           # 合併主分支時發生衝突的檔案，一律由 rd 解決
           cat "$(feature_dir)/evidence/.conflicts" 2>/dev/null | has_line "$2" && return 0

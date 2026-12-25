@@ -62,6 +62,43 @@ func TestCompare(t *testing.T) {
 	}
 }
 
+func TestGlob(t *testing.T) {
+	for _, tc := range []struct {
+		pattern, file string
+		want          bool
+	}{
+		{"cmd/*/docs/swagger.json", "cmd/admin/docs/swagger.json", true},
+		{"cmd/*/docs/swagger.json", "cmd/a/b/docs/swagger.json", false},
+		{"cmd/**/swagger.json", "cmd/a/b/docs/swagger.json", true},
+		{"**/swagger.json", "swagger.json", true},
+		{"./docs/swagger.json", "docs/swagger.json", true},
+		{"docs/swagger.json", "docs/swaggerxjson", false},
+	} {
+		if got := globRegexp(tc.pattern).MatchString(tc.file); got != tc.want {
+			t.Errorf("%s 對 %s = %v", tc.pattern, tc.file, got)
+		}
+	}
+}
+
+func TestSwagTemplate(t *testing.T) {
+	src := "package docs\n\nimport \"github.com/swaggo/swag\"\n\nconst docTemplateadmin = `{\n    \"schemes\": {{ marshal .Schemes }},\n    \"swagger\": \"2.0\",\n" +
+		"    \"info\": {\"description\": \"{{escape .Description}} 用 ` + \"`\" + `x` + \"`\" + `\"},\n    \"basePath\": \"{{.BasePath}}\",\n    \"paths\": {\"/u\": {\"get\": {\"responses\": {}}}}\n}`\n\nvar X = 1\n"
+	out, err := swagTemplate(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s spec
+	if err := s.load([]byte(out)); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if _, ok := s.ops["GET /u"]; !ok {
+		t.Fatalf("沒有讀到 API：%v", s.ops)
+	}
+	if _, err := swagTemplate("package docs\n"); err == nil {
+		t.Fatal("找不到定義時應該失敗")
+	}
+}
+
 func TestUnprotected(t *testing.T) {
 	const old = `{"swagger":"2.0","paths":{"/a":{"get":{"security":[{"k":[]}]}},"/pub":{"get":{}}}}`
 	const cur = `{"swagger":"2.0","paths":{"/a":{"get":{}},"/pub":{"get":{}},"/new":{"post":{}},"/ok":{"post":{"security":[{"k":[]}]}}}}`

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 確認測試真的抓得到問題：逐一弄壞每道檢查，tests/run.sh 必須失敗。
-# 用法：tests/mutate.sh [只跑名稱含有這段文字的]。需要 perl。約 40 分鐘，JOBS=4 可調整同時執行數。
+# 用法：tests/mutate.sh [只跑名稱含有這段文字的]。需要 perl。約 1 小時，JOBS=4 可調整同時執行數。
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd -P); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 GOCACHE=$(go env GOCACHE); export GOCACHE
@@ -81,7 +81,7 @@ gosec 不看解析錯誤|scripts/security.sh|s/ and \(\(\."Golang errors" \/\/ \
 main_branch 沒作用|scripts/lib.sh|s/if \[ -n "\$want" \] && /if false \&\& /
 pre-push 不擋未驗證|bin/fleetctl|s/miss=\$\(mr_problems "\$d" "\$lsha" --draft\)/miss=/
 pre-push 不檢查 retro|bin/fleetctl|s/miss=\$\(retro_problems "\$lsha"\)/miss=/
-retro 不掃機密|bin/fleetctl|s/leak=\$\(gdiff "\$MAIN_REF\.\.\.\$1" \| scan_text\) \|\| printf/true || printf/
+retro 不掃機密|bin/fleetctl|s/leak=\$\(gdiff "\$ref\.\.\.\$1" \| scan_text\) \|\| printf/true || printf/
 原本的 pre-push 不執行|bin/fleetctl|s/if \[ -x "\\\$prev" \]/if false/
 hooksPath 不提醒|bin/fleetctl|s/if \[ -n "\$\(git -C "\$ROOT" config --get core\.hooksPath \|\| true\)" \]; then/if false; then/
 設定用分支的|scripts/lib.sh|s/CFG=\$\(git -C "\$ROOT" show "\$MAIN_REF:\.fleet\/config\.json" 2>\/dev\/null\) \|\| CFG=/:/
@@ -94,7 +94,7 @@ hooksPath 不提醒|bin/fleetctl|s/if \[ -n "\$\(git -C "\$ROOT" config --get co
 reviewer 不看未 commit|scripts/guard-agent.sh|s/fleet:reviewer\) on_branch; committed;/fleet:reviewer) on_branch;/
 相對路徑可改狀態檔|scripts/guard-bash.sh|s/ "\$\{ART_REL##\*\/\}"\/\*\/state\.json\|"\$\{ART_REL##\*\/\}"\/\*\/evidence\*\) return 0 ;;//
 可刪除整個需求目錄|scripts/guard-bash.sh|s/case "\$ART_REL\/" in "\$p"\/\*\) return 0 ;; esac/:/
-MR 不看目標分支|scripts/guard-bash.sh|s/\[ "\$2" = "\$MAIN_NAME" \] \|\| block/true || block/
+MR 不看目標分支|scripts/guard-bash.sh|s/\[ "\$2" = "\$want" \] \|\| block/true || block/
 e2e 衝突沒人能解|scripts/lib.sh|s/\| has_line "\$2" && return 0/| has_line zzz \&\& return 0/
 快轉合併算成角色改的|scripts/lib.sh|s/ "\^\$MAIN_REF"//
 允許後不換交接點|scripts/guard-bash.sh|s/\|\| handoff_accept "\$F"/|| :/
@@ -131,6 +131,21 @@ e2e 開關寫錯也關閉|scripts/lib.sh|s/\.e2e == false/has("e2e") and .e2e !=
 關閉後拿舊的 e2e 紀錄|bin/fleetctl|s/if \[ "\$pkg" = --e2e \] && \[ -z "\$E2E" \]/if false/
 關閉後仍可單獨跑 e2e|bin/fleetctl|s/need_e2e\(\) \{.*?\n/need_e2e() { :; }\n/
 名詞表用分支的|bin/fleetctl|s/git -C "\$ROOT" show "\$MAIN_REF:\.fleet\/glossary\.md"/cat "\$ROOT\/.fleet\/glossary.md"/
+只檢查第一份 API 定義|bin/fleetctl|s/then \.\[\] else/then .[0] else/
+萬用字元不加檔名|tools/fleetcheck/main.go|s/many := .*?\n/many := false\n/
+移除整份定義不算|tools/fleetcheck/main.go|s/if !cur\.set\[file\]/if false/
+設定的檔案不見仍通過|tools/fleetcheck/main.go|s/if !cur\.has\(p\)/if false/
+新服務不檢查登入|tools/fleetcheck/main.go|s/\t\tids, err := check\(o, n\)/\t\tif !old.set[file] {\n\t\t\tcontinue\n\t\t}\n\t\tids, err := check(o, n)/
+產生檔沒更新不管|bin/fleetctl|s/\[ -z "\$s" \] \|\| \{ echo "執行 commands/true || { echo "執行 commands/
+release 分支不保護|scripts/lib.sh|s/case \$1 in \$p\) return 0 ;; esac/case \$1 in zz) return 0 ;; esac/
+不用問基準分支|bin/fleetctl|s/if \[ -z "\$base" \] && \[ -n "\$BASES" \]/if false/
+基準分支不檢查|bin/fleetctl|s/check_base\(\) \{ # 分支\n/check_base() { return 0\n/
+不讀需求的基準|scripts/lib.sh|s/b=\$\(state_get "\$1" \.base 2>\/dev\/null\) \|\| b=/b=/
+換基準後沿用結果|bin/fleetctl|s/for k in \$CHECKS e2e review repro-pass; do rm/for k in zz; do rm/
+自訂分支名稱認不得|bin/fleetctl|s/config --get-all fleet\.branch 2>\/dev\/null \| has_line "\$1"/config --get zz.zz/
+推別張票用錯基準|bin/fleetctl|s/\n  use_base "\$d" \|\| printf .*?\n/\n/
+retro 用錯基準|bin/fleetctl|s/\[ "\$c" -ge "\$min" \] \|\|/true ||/
+站在沒設定的分支就放行|scripts/lib.sh|s/CFG=\$\(git -C "\$ROOT" show "origin\/\$want:\.fleet\/config\.json" 2>\/dev\/null\) \|\| CFG=\n/:\n/
 審核不看表格|bin/fleetctl|s/miss="\$miss SEC-\$i"/:/
 審核表格不看結果|bin/fleetctl|s/\(通過\|不適用\)/[^|]*/
 審核不看結論|bin/fleetctl|s/grep -Eq '\^結論.*?' "\$F\/review\.md"/true/

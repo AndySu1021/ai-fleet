@@ -116,15 +116,16 @@ check_glab() {
   fi
 }
 check_mr_create() {
-  local b out dflt draft=''
+  local b out dflt draft='' want=$MAIN_NAME
   b=$(git -C "$ROOT" branch --show-current)
   case $1 in *" --draft "*|*" --draft=true "*|*" --wip "*) draft=--draft ;; esac
   # 和 fleet 需求無關的分支（例如改文件）不受影響
   if [ -z "$ROLE" ] && ! "$CTL" owns HEAD >/dev/null 2>&1; then return 0; fi
   # 檢查是以主分支為基準，所以 MR 也要開到同一個分支
   dflt=$(git -C "$ROOT" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) || dflt=
-  if [ -n "$2" ]; then [ "$2" = "$MAIN_NAME" ] || block "MR 要開到 ${MAIN_NAME}，請改用 --target-branch $MAIN_NAME"
-  elif [ -n "$dflt" ] && [ "${dflt#origin/}" != "$MAIN_NAME" ]; then block "請加上 --target-branch ${MAIN_NAME}，否則會開到 GitLab 的預設分支"; fi
+  case $b in fleet-retro/*) want=$("$CTL" nearest-base HEAD 2>/dev/null) || want=$MAIN_NAME ;; esac
+  if [ -n "$2" ]; then [ "$2" = "$want" ] || block "MR 要開到 ${want}，請改用 --target-branch $want"
+  elif [ -n "$dflt" ] && [ "${dflt#origin/}" != "$want" ]; then block "請加上 --target-branch ${want}，否則會開到 GitLab 的預設分支"; fi
   out=$(cd "$ROOT" && "$CTL" mr-check $draft 2>&1) || block "$out"
   [ "$(git -C "$ROOT" rev-parse -q --verify "refs/remotes/origin/$b")" = "$(head_sha)" ] ||
     block "GitLab 上的分支和驗證過的 commit 不同，請先執行 git push -u origin HEAD"

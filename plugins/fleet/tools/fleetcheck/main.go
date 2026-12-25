@@ -14,10 +14,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -29,7 +33,7 @@ func main() {
 	fs := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
 	repo := fs.String("repo", ".", "專案根目錄")
 	base := fs.String("base", "", "比較的基準 commit")
-	spec := fs.String("spec", "", "API 定義檔")
+	spec := fs.String("spec", "", "API 定義檔，一行一個，可用 * 與 **")
 	gen := fs.String("gen", "", "重新產生 API 定義檔的指令")
 	name := fs.String("name", "", "測試函式名稱")
 	fs.Parse(os.Args[2:])
@@ -68,10 +72,10 @@ func runCompat(repo, base, spec, gen string) (found, notes []string, err error) 
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return nil, nil, fmt.Errorf("產生 API 定義失敗：%w\n%s", err, out)
 		}
-		if out, err := git(repo, "status", "--porcelain", "--untracked-files=all", "--", spec); err != nil {
+		if out, err := git(repo, append([]string{"status", "--porcelain", "--untracked-files=all", "--"}, globs(spec)...)...); err != nil {
 			return nil, nil, err
 		} else if out != "" {
-			return nil, nil, fmt.Errorf("%s 和程式碼不一致，已重新產生，請檢查後 commit", spec)
+			return nil, nil, fmt.Errorf("API 定義檔和程式碼不一致，已重新產生，請檢查後 commit：\n%s", out)
 		}
 	}
 	found, notes, err = checkSpec(repo, base, spec, compareSpecs)
@@ -112,22 +116,165 @@ func checkSpec(repo, base, spec string, check func(old, cur []byte) ([]string, e
 	if spec == "" {
 		return nil, []string{"沒有設定 api_spec，沒有檢查 API"}, nil
 	}
-	if _, err := git(repo, "ls-files", "--error-unmatch", "--", spec); err != nil {
-		return nil, nil, fmt.Errorf("%s 沒有加入 git，或已被移動，無法和舊版比較", spec)
-	}
-	cur, err := git(repo, "show", "HEAD:"+spec)
+	patterns := strings.Split(spec, "\n")
+	cur, err := matching(repo, "HEAD", patterns)
 	if err != nil {
 		return nil, nil, err
 	}
-	if _, e := git(repo, "cat-file", "-e", base+":"+spec); e != nil {
-		return nil, []string{"主分支還沒有 " + spec + "，這次先建立基準，沒有檢查 API"}, nil
-	}
-	old, err := git(repo, "show", base+":"+spec)
+	old, err := matching(repo, base, patterns)
 	if err != nil {
 		return nil, nil, err
 	}
-	found, err = check([]byte(old), []byte(cur))
-	return found, nil, err
+	// 每個樣式都要找得到檔案，避免路徑寫錯而一直沒有檢查
+	for _, p := range patterns {
+		if !cur.has(p) {
+			return nil, nil, fmt.Errorf("%s 沒有加入 git，或已被移動，無法和舊版比較", p)
+		}
+	}
+	if len(old.files) == 0 {
+		return nil, []string{"主分支還沒有 " + strings.Join(patterns, "、") + "，這次先建立基準，沒有檢查 API"}, nil
+	}
+	// 只有一份時不加檔名，和先前同意過的例外一致
+	many := len(patterns) > 1 || strings.Contains(spec, "*")
+	add := func(file string, ids []string) {
+		for _, id := range ids {
+			if many {
+				id = clean(file + " " + id)
+			}
+			found = append(found, id)
+		}
+	}
+	for _, file := range old.files {
+		if !cur.set[file] {
+			add(file, []string{"API-整份定義檔被移除"})
+		}
+	}
+	for _, file := range cur.files {
+		n, err := readSpec(repo, "HEAD", file)
+		if err != nil {
+			return nil, nil, err
+		}
+		o := []byte(`{"swagger":"2.0"}`) // 新的服務：當成全部都是新增
+		if old.set[file] {
+			if o, err = readSpec(repo, base, file); err != nil {
+				return nil, nil, err
+			}
+		}
+		ids, err := check(o, n)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s：%w", file, err)
+		}
+		add(file, ids)
+	}
+	return found, nil, nil
+}
+
+type fileSet struct {
+	files []string
+	set   map[string]bool
+}
+
+func (f fileSet) has(pattern string) bool {
+	re := globRegexp(pattern)
+	for _, x := range f.files {
+		if re.MatchString(x) {
+			return true
+		}
+	}
+	return false
+}
+
+func matching(repo, rev string, patterns []string) (fileSet, error) {
+	s := fileSet{set: map[string]bool{}}
+	out, err := git(repo, "ls-tree", "-r", "-z", "--name-only", rev)
+	if err != nil {
+		return s, err
+	}
+	for _, p := range patterns {
+		re := globRegexp(p)
+		for _, f := range strings.Split(out, "\x00") {
+			if f != "" && !s.set[f] && re.MatchString(f) {
+				s.set[f] = true
+				s.files = append(s.files, f)
+			}
+		}
+	}
+	sort.Strings(s.files)
+	return s, nil
+}
+
+// * 不跨目錄，** 可以跨目錄，和 git 的 :(glob) 相同
+func globRegexp(p string) *regexp.Regexp {
+	q := regexp.QuoteMeta(strings.TrimPrefix(p, "./"))
+	q = strings.ReplaceAll(q, `\*\*/`, `(?:.*/)?`)
+	q = strings.ReplaceAll(q, `\*\*`, `.*`)
+	q = strings.ReplaceAll(q, `\*`, `[^/]*`)
+	return regexp.MustCompile("^" + q + "$")
+}
+
+func globs(spec string) []string {
+	var out []string
+	for _, p := range strings.Split(spec, "\n") {
+		out = append(out, ":(top,glob)"+strings.TrimPrefix(p, "./"))
+	}
+	return out
+}
+
+func readSpec(repo, rev, file string) ([]byte, error) {
+	raw, err := git(repo, "show", rev+":"+file)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasSuffix(file, ".go") {
+		return []byte(raw), nil
+	}
+	s, err := swagTemplate(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s：%w", file, err)
+	}
+	return []byte(s), nil
+}
+
+var (
+	tmplValue = regexp.MustCompile(`(:\s*)\{\{[^{}]*\}\}`)
+	tmplText  = regexp.MustCompile(`\{\{[^{}]*\}\}`)
+)
+
+// 專案只有 commit swag 產生的 docs.go 時，從裡面的 docTemplate 取出定義
+func swagTemplate(src string) (string, error) {
+	f, err := parser.ParseFile(token.NewFileSet(), "docs.go", src, 0)
+	if err != nil {
+		return "", err
+	}
+	for _, d := range f.Decls {
+		g, ok := d.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		for _, sp := range g.Specs {
+			v, ok := sp.(*ast.ValueSpec)
+			if !ok || len(v.Names) != 1 || len(v.Values) != 1 || !strings.HasPrefix(v.Names[0].Name, "doc") {
+				continue
+			}
+			if text, ok := constString(v.Values[0]); ok {
+				return tmplText.ReplaceAllString(tmplValue.ReplaceAllString(text, "${1}null"), ""), nil
+			}
+		}
+	}
+	return "", errors.New("找不到 swag 產生的 docTemplate")
+}
+
+func constString(e ast.Expr) (string, bool) {
+	switch x := e.(type) {
+	case *ast.BasicLit:
+		s, err := strconv.Unquote(x.Value)
+		return s, err == nil
+	case *ast.BinaryExpr:
+		a, ok1 := constString(x.X)
+		b, ok2 := constString(x.Y)
+		return a + b, ok1 && ok2
+	}
+	return "", false
 }
 
 func git(repo string, args ...string) (string, error) {
