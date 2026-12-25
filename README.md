@@ -272,16 +272,7 @@ AI 看不懂既有的函式、參數或欄位，而且答案會影響做法時�
 - plugin 含有 `bin/`，只能用在 Claude Code，不能透過 claude.ai 的組織設定發布。
 
 ## 修改與發版（維護者）
-
-1. 修改後執行測試：
-
-   ```bash
-   tests/run.sh          # 約 2 分鐘
-   tests/mutate.sh       # 逐一弄壞每道檢查，確認測試抓得到，約 1 小時
-   tests/real-tools.sh   # 用真正的掃描工具，需要網路
-   claude plugin validate ./plugins/fleet
-   ```
-
+1. 依改動範圍執行測試，對照表在 `CLAUDE.md`。只改文字時執行這個就好：`claude plugin validate ./plugins/fleet`
 2. 提高 `plugins/fleet/.claude-plugin/plugin.json` 的 `version`。**沒改版本號，其他人就收不到更新。**
 3. 開 MR 合併到 `main`，並寫明這次改了什麼、專案是否需要執行 `fleetctl init`。
 4. 通知團隊依「更新」一節操作。
