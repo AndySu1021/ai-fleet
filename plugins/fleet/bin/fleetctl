@@ -204,6 +204,13 @@ check_base() { # 分支
   ! has_remote || git -C "$ROOT" fetch -q origin "$1" 2>/dev/null || die "GitLab 上找不到 ${1}，或無法連線"
   git -C "$ROOT" rev-parse -q --verify "refs/remotes/origin/$1" >/dev/null || git -C "$ROOT" rev-parse -q --verify "refs/heads/$1" >/dev/null || die "找不到分支 $1"
 }
+# 有 release 分支時，base_branches 一定要寫明（[] 表示只用主分支），避免漏填到做一半才發現
+require_base_choice() {
+  local found
+  [ "$(cfg 'has("base_branches")')" != true ] || return 0
+  found=$(git -C "$ROOT" for-each-ref --count=1 --format='%(refname:lstrip=3)' 'refs/remotes/origin/release/*') || die "無法讀取遠端分支"
+  [ -z "$found" ] || die "遠端有 release 分支（例如 ${found}），但設定沒有 base_branches。請在 .fleet/config.json 填分支樣式，例如 [\"release/*\"]；只用主分支就填 []。設定已經合併進主分支時，修改也要合併才生效"
+}
 # 依 branch_name 樣板組出分支名稱，沒有設定時是 fleet/ 加上需求名稱
 branch_name() { # id key slug type base
   local t d n=1 b; t=$(cfg '.branch_name // empty')
@@ -241,6 +248,7 @@ cmd_new() {
   fi
   busy_here
   use_base || true
+  require_base_choice
   if [ -z "$base" ] && [ -n "$BASES" ]; then
     git -C "$ROOT" fetch -q origin 2>/dev/null || true
     die "請用 --base 指定從哪個分支開始，並先向使用者確認。最近的有：$(base_choices | awk 'NR <= 5 { printf "%s ", $0 }')"

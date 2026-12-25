@@ -568,6 +568,10 @@ jq -n --argjson t "$TOOLS" '{main_branch:"main",require_worktree:false,e2e:false
 git switch -q -c release/r0067; jq '.max_bounces=9' .fleet/config.json >c && mv c .fleet/config.json; commit r67; CLAUDECODE='' git push -q origin release/r0066 release/r0067 2>/dev/null; git fetch -q; q git switch -q release/r0066
 ok "要指定基準分支" 1 fleetctl new CEX-1 export-csv; says "列出選項，新的在前" "release/r0067 release/r0066"; silent "不列不相關的分支" "main"
 ok "不能用沒列出的分支" 1 fleetctl new CEX-1 export-csv --base feature/x; ok "不存在的 release" 1 fleetctl new CEX-1 export-csv --base release/r9999
+cp .fleet/config.json "$TMP/multi.json"; jq 'del(.base_branches)' "$TMP/multi.json" >.fleet/config.json
+ok "有 release 分支卻沒寫 base_branches 要停下" 1 fleetctl new CEX-1 export-csv; says "說明" "沒有 base_branches"
+jq '.base_branches=[]' "$TMP/multi.json" >.fleet/config.json; ok "明確填空清單就只用主分支" 0 fleetctl new CEX-1 export-csv; q fleetctl done
+cp "$TMP/multi.json" .fleet/config.json; rm -rf tmp/fleet/CEX-1-export-csv
 ok "指定基準分支" 0 fleetctl new CEX-1 export-csv --base release/r0066; says "分支名稱" "r0066/feat/CEX-1_export-csv"; F=tmp/fleet/CEX-1-export-csv
 ok "狀態" 0 fleetctl status; says "基準" "origin/release/r0066（MR 開到 release/r0066）"
 B=r0066/feat/CEX-1_export-csv; q git switch -q main; ok "站在沒有設定的分支上，防護仍在" 2 sh_ fleet:lead "git push origin HEAD:release/r0066"

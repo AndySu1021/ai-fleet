@@ -72,7 +72,9 @@ claude plugin list          # 確認版本號
 
 ### 2. 更新專案內的設定（每個專案由一個人做）
 
-版本說明有提到時才需要。在專案開一般的 `claude`，輸入：
+遠端有 `release/*` 分支，而 `.fleet/config.json` 沒有 `base_branches` 的專案，要補上這個欄位（從 release 開發填 `["release/*"]`，只用主分支填 `[]`），否則無法建立新需求。
+
+以下在版本說明有提到時才需要。在專案開一般的 `claude`，輸入：
 
 ```text
 執行 fleetctl init，列出更新了哪些檔案
@@ -109,7 +111,7 @@ claude
 
 | 設定 | 用途 | 範例 |
 |---|---|---|
-| `base_branches` | 從多個 release 分支開發。設定後，建立需求時要選從哪一個開始，MR 也開到同一個，這些分支都受保護 | `["release/*"]` |
+| `base_branches` | 從多個 release 分支開發。設定後，建立需求時要選從哪一個開始，MR 也開到同一個，這些分支都受保護。遠端有 `release/*` 分支時必填，只用主分支就填 `[]` | `["release/*"]` |
 | `branch_name` | 需求分支的名稱。可用 `{key}`、`{slug}`、`{type}`（feat 或 fix）、`{base}`（基準分支最後一段） | `"{base}/{type}/{key}_{slug}"` |
 | `api_spec` | API 定義檔，可以是清單，可用 `*` 與 `**`。支援 JSON 與 swag 產生的 `docs.go` | `["cmd/*/docs/swagger.json"]` |
 | `commands.generate` | commit 前要跑的產生指令。執行後檔案和 commit 的不同就不通過 | `"make allbuild"` |

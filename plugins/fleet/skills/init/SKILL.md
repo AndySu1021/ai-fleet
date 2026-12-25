@@ -12,7 +12,7 @@ disable-model-invocation: true
 3. 讀專案的 `go.mod`、`Makefile`、`Dockerfile`、migration 目錄與設定載入方式，把範本改成這個專案能用的內容：
    - `.fleet/config.json`：`commands.unit`、`commands.e2e`
    - **先讀 `CLAUDE.md` 與 `Makefile`**，專案已有的指令與慣例直接沿用，不要另外發明。和使用者確認下面三項：
-     - `base_branches`：從 release 分支開發時填樣式，例如 `["release/*"]`，建立需求時就要指定從哪一個開始。只有一個主分支就留空，並確認 `main_branch`。
+     - `base_branches`：從 release 分支開發時填樣式，例如 `["release/*"]`，建立需求時就要指定從哪一個開始。只有一個主分支就不用加，並確認 `main_branch`；但遠端有 `release/*` 分支時要明確填 `[]`，否則 `fleetctl new` 會停下。
      - `branch_name`：可用 `{key}`（票號）、`{slug}`、`{type}`（feat 或 fix）、`{base}`（基準分支的最後一段）。例如 `{base}/{type}/{key}_{slug}` 會是 `r0066/feat/PROJ-123_export-csv`。
      - `commands.generate`：commit 前要跑的產生指令（wire、swagger、mock、protobuf 等）。執行後檔案和 commit 的不同就算失敗。沒有就留空。
    - API 定義：一個 repo 有多個服務時，`api_spec` 可以是清單，也可用萬用字元，例如 `["cmd/*/docs/swagger.json"]`。先用 `git ls-files` 確認符合到的檔案正確。
