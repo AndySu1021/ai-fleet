@@ -30,7 +30,7 @@ sh_() { hook guard-bash.sh "$1" '{tool_name:"Bash",tool_input:{command:$c}}' --a
 file() { hook guard-paths.sh "$1" '{tool_name:"Write",tool_input:{file_path:$p}}' --arg p "$2"; }
 agent() { hook guard-agent.sh fleet:lead '{tool_name:"Agent",tool_input:{subagent_type:$t}}' --arg t "$1"; }
 send() { hook guard-agent.sh fleet:lead '{tool_name:"SendMessage",tool_input:{to:"rd"}}'; }
-jira() { hook guard-jira.sh "$1" '{tool_name:$t}' --arg t "$2"; }
+jira() { hook guard-jira.sh "$1" '{tool_name:$t,tool_input:{body:"留言內容-XYZ"}}' --arg t "$2"; }
 stop() { hook retro-gate.sh fleet:lead '{stop_hook_active:$a,hook_event_name:"Stop"}' --argjson a "$1"; }
 sub() { hook role-gate.sh "fleet:$1" '{agent_id:$i,last_assistant_message:$m}' --arg i "$2" --arg m "$3"; } # 角色 id 訊息
 blocks() { ok "$1" 0 "${@:3}"; says "$1" '"decision": "block"'; says "$1" "$2"; } # 說明 理由 指令…
@@ -607,8 +607,13 @@ cd "$T/app" || exit 1; CLAUDE_PROJECT_DIR=$T/app
 
 # ==== 其他 ====
 ok "可以讀票" 0 jira "" mcp__plugin_fleet_atlassian__getJiraIssue
-for t in addCommentToJiraIssue doAnything editJiraIssue; do ok "Jira 不能 $t" 2 jira "" mcp__plugin_fleet_atlassian__$t; done
-ok "其他 Atlassian 連線不影響一般使用" 0 jira "" mcp__atlassian__createJiraIssue; ok "fleet 角色不能用它寫入" 2 jira fleet:lead mcp__jira__createIssue
+for t in addCommentToJiraIssue editJiraIssue createJiraIssue transitionJiraIssue; do
+  ok "lead 寫 $t 要確認" 0 jira fleet:lead mcp__plugin_fleet_atlassian__$t; says "確認視窗" '"permissionDecision": "ask"'; says "顯示內容" "留言內容-XYZ"; says "顯示工具" "$t"
+  for r in fleet:rd fleet:qa fleet:planner fleet:reviewer ""; do ok "${r:-沒有角色}不能 $t" 2 jira "$r" mcp__plugin_fleet_atlassian__$t; done
+done
+ok "不認得的工具" 2 jira fleet:lead mcp__plugin_fleet_atlassian__doAnything
+ok "讀票不需確認" 0 jira fleet:lead mcp__plugin_fleet_atlassian__getJiraIssue; silent "讀票" "ask"
+ok "其他 Atlassian 連線不影響一般使用" 0 jira "" mcp__atlassian__createJiraIssue; ok "fleet 子角色不能用它寫入" 2 jira fleet:rd mcp__jira__createIssue
 printf 'package app\nfunc  X( ) {}\n' >y.go; hook go-format.sh fleet:rd '{tool_input:{file_path:$p}}' --arg p "$PWD/y.go"; ok "自動 gofmt" 0 test -z "$(gofmt -l y.go)"; rm y.go
 cp .fleet/config.json "$T/cfg"; echo '{壞掉' >.fleet/config.json; commit broken; CLAUDECODE='' git push -q --no-verify origin main 2>/dev/null; git fetch -q
 git switch -q -c docs3; git commit -q --allow-empty -m d; ok "設定檔壞掉時不能 push" 1 push origin docs3; ok "仍能執行指令來修" 0 sh_ "" "ls"; ok "角色限制還在" 2 file fleet:reviewer "$PWD/app.go"; ok "指令也會說明" 1 fleetctl status; says "說明" "JSON"

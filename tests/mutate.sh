@@ -192,6 +192,8 @@ Bash 後不同步|scripts/after-bash.sh|s/mirror/:/g
 不要求 worktree|bin/fleetctl|s/if ! in_worktree && \[ "\$\(cfg/if false \&\& [ "\$(cfg/
 票號比對放寬|bin/fleetctl|s/if \[\[ \$1 =~ \^\[A-Z\] \]\] && .*?\n/\n/; s/"\$1"-\*/"\$1"*/
 Jira 可寫|scripts/guard-jira.sh|s/exit 2|block "/exit 0; block "/
+Jira 寫入不用確認|scripts/guard-jira.sh|s/ask_user "/exit 0; ask_user "/
+Jira 其他角色可寫|scripts/guard-jira.sh|s/\[ "\$ROLE" = lead \] \|\| block/true || block/
 MR 後不更新階段|scripts/after-bash.sh|s/phase="mr"/phase="plan"/
 LIST
 n=$(grep -c '^✓' "$T/out"); b=$(grep -vc '^✓' "$T/out"); echo "發現 ${n}，沒發現 ${b}"; [ "$b" = 0 ]
