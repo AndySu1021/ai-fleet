@@ -10,8 +10,10 @@
 | 改了什麼 | 要執行 |
 |---|---|
 | 只改下一列以外的 `.md` 文字（README、agents、skills） | `claude plugin validate ./plugins/fleet` |
-| `bin/`、`scripts/`、`hooks/`、`tools/`、`skills/init/templates/`、`skills/start/templates/`、`skills/diagnose/template.md`、`skills/spec/template.md` | 上面那個，加上 `tests/run.sh`（約 2 分鐘） |
+| `bin/`、`scripts/`、`hooks/`、`tools/`、`skills/init/templates/`、`skills/start/templates/`、`skills/diagnose/template.md`、`skills/spec/template.md` | 上面那個；發版前再跑 `tests/run.sh` |
 | `tools/fleetcheck/` | 再加上 `cd plugins/fleet/tools/fleetcheck && go vet . && go test .` |
+
+`tests/run.sh` 約 6 分鐘，改到一半不必每次跑；發版（提高版本號）前，只要這次改到表中第二列的檔案，就一定要跑一次。
 
 以下兩個**只有使用者要求時才執行**：
 
@@ -59,7 +61,9 @@
 - 重要判斷不要用 `<<<` 或 `<<` 傳資料，它們會寫暫存檔，磁碟滿時會讀到空內容。改用 `< <(…)` 或管線。
 - 路徑可能包含空白，用 `while IFS= read -r` 逐行處理。
 - 不要用變數組成 `rm -rf` 的路徑。
-- 新增或修改檢查時，`tests/run.sh` 要有兩種測試：正常會通過，以及「只缺這一項就會被擋下」。同時在 `tests/mutate.sh` 加一筆弄壞它的方式，並只跑那一筆確認抓得到。
+- 新增或修改「不可以改掉的界線」的檢查時，`tests/run.sh` 要有兩種測試：正常會通過，以及「只缺這一項就會被擋下」。其他檢查等流程穩定再補。
+- 目前不用在 `tests/mutate.sh` 新增項目，穩定版或多人一起維護時再恢復。
+- 不確定要不要保留的關卡，先在實際需求上試用；沒用就連測試一起刪。
 
 ## 不可以改掉的界線
 

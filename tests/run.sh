@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 測試 fleetctl 與所有 hook。需要 bash、git、jq、go。用法：tests/run.sh
 # 掃描工具用替身，真正的工具由 tests/real-tools.sh 測試。
-# 新增檢查時，除了「正常會通過」，一定要加「只缺這一項就會失敗」，並在 tests/mutate.sh 加一筆。
+# 新增檢查時要加哪些測試，見 CLAUDE.md「改程式時」。
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd -P)
 P=$HERE/plugins/fleet; S=$P/scripts
