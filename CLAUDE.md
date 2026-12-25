@@ -9,7 +9,7 @@
 
 | 改了什麼 | 要執行 |
 |---|---|
-| 只改 `.md` 文字（README、agents、skills） | `claude plugin validate ./plugins/fleet` |
+| 只改下一列以外的 `.md` 文字（README、agents、skills） | `claude plugin validate ./plugins/fleet` |
 | `bin/`、`scripts/`、`hooks/`、`tools/`、`skills/init/templates/`、`skills/start/templates/`、`skills/diagnose/template.md`、`skills/spec/template.md` | 上面那個，加上 `tests/run.sh`（約 2 分鐘） |
 | `tools/fleetcheck/` | 再加上 `cd plugins/fleet/tools/fleetcheck && go vet . && go test .` |
 
@@ -71,6 +71,6 @@
 
 1. 提高 `plugins/fleet/.claude-plugin/plugin.json` 的 `version`。沒改版本號，其他人收不到更新。
 2. 專案需要跟著調整時，在 README 的「更新」一節寫明步驟。
-3. 開 MR 合併到 `main`，說明改了什麼。
+3. 開 MR 合併到 `main`，說明改了什麼、專案是否需要執行 `fleetctl init`。
 
 不要自己 commit、push 或打 tag，除非使用者要求。

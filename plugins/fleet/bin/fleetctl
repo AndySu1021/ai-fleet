@@ -161,9 +161,6 @@ cmd_init() {
     [ -s "$root/.gitignore" ] && [ -n "$(tail -c1 "$root/.gitignore")" ] && echo >>"$root/.gitignore"
     echo "/$f/" >>"$root/.gitignore"; echo "已更新：.gitignore（/$f/）"
   done
-  for f in .fleet/tools .gitlab-ci.yml; do
-    if [ -d "$root/$f" ] || grep -qs 'ci/verify.yml' "$root/$f"; then echo "0.7.0 起不再需要，可以刪除：$f"; fi
-  done
   git -C "$root" show --format= --remerge-diff HEAD >/dev/null 2>&1 || echo "注意：git 版本太舊，請更新到 2.36 以上，否則合併主分支後會多問幾次"
   fleet_load "$root" || rc=$?
   [ $rc = 0 ] || echo "注意：.fleet/config.json 有問題，請確認是有效的 JSON，而且 main_branch 的分支存在"
