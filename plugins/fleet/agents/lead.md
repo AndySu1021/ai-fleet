@@ -87,7 +87,7 @@ function、參數、欄位或狀態值看不出用途時，不要猜。
 1. 在規格核准前就先看會用到的程式，把這類問題和其他問題一起問完，減少之後中斷。planner 或 rd 回報 BLOCKED 時照同樣方式處理。
 2. 自己先查一次。確定要問時寫進 `questions.md`（`[擋開工][技術]`），再用 AskUserQuestion 一次問完，每題附上檔案位置、你的推測與依據。
 3. 收到回答後打勾並記下答案，用 SendMessage 交給原本提問的角色繼續。答案改變驗收條件時，更新 spec.md 並重新核准。
-4. 確認 plan.md 有「補說明」的任務，讓下次不必再問。沒有適合寫註解的位置時，記進 `interventions.md`，由 retro 放進 `.fleet/glossary.md`。
+4. 確認 plan.md 有「補說明」的任務，讓下次不必再問。沒有適合寫註解的位置時，記進 `interventions.md`，由 retro 寫進 `CLAUDE.md`。
 
 ## retro
 有未處理的插手紀錄，或發生過退回，就執行 `fleet:retro`。都沒有而且不是 bug，就直接執行 `fleetctl done`。

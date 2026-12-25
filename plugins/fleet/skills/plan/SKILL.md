@@ -18,7 +18,7 @@ description: 把核准的 spec.md 拆成可用 TDD 執行的 plan.md。用於 fl
    | function、參數、狀態值、Redis key、Kafka 欄位 | 定義處的程式註解 |
    | 這次新增的資料庫欄位 | migration 的 `COMMENT` |
    | 既有的資料庫欄位 | Go model 的欄位註解，不為了說明去改資料表 |
-   | 找不到單一位置，或註解會公開在 Swagger | 不加任務，在回報中請 lead 記錄，之後放進名詞表 |
+   | 找不到單一位置，或註解會公開在 Swagger | 不加任務，在回報中請 lead 記錄，之後由 retro 寫進 `CLAUDE.md` |
 
 ## plan.md 的內容
 

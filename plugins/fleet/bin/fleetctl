@@ -100,7 +100,7 @@ features_of() {
 }
 # 建立過的需求分支名稱存在 git 設定裡，需求文件被刪掉後仍認得出來
 is_fleet_branch() {
-  case $1 in "$(cfg '.branch_prefix // "fleet/"')"*) return 0 ;; esac
+  case $1 in fleet/*) return 0 ;; esac
   git -C "$ROOT" config --get-all fleet.branch 2>/dev/null | has_line "$1"
 }
 cmd_pre_push() {
@@ -207,10 +207,10 @@ check_base() { # 分支
   ! has_remote || git -C "$ROOT" fetch -q origin "$1" 2>/dev/null || die "GitLab 上找不到 ${1}，或無法連線"
   git -C "$ROOT" rev-parse -q --verify "refs/remotes/origin/$1" >/dev/null || git -C "$ROOT" rev-parse -q --verify "refs/heads/$1" >/dev/null || die "找不到分支 $1"
 }
-# 依 branch_name 樣板組出分支名稱，沒有設定時是 branch_prefix 加上需求名稱
+# 依 branch_name 樣板組出分支名稱，沒有設定時是 fleet/ 加上需求名稱
 branch_name() { # id key slug type base
   local t d n=1 b; t=$(cfg '.branch_name // empty')
-  if [ -z "$t" ]; then b=$(cfg '.branch_prefix // "fleet/"')$1
+  if [ -z "$t" ]; then b=fleet/$1
   else
     [ -n "$2" ] || { t=${t//\{key\}_/}; t=${t//\{key\}-/}; }
     t=${t//\{key\}/$2}; t=${t//\{slug\}/$3}; t=${t//\{base\}/${5##*/}}
@@ -365,7 +365,6 @@ cmd_rules() {
     [ ! -f "$f" ] || { printf '另外請讀 %s，和 CLAUDE.md 衝突時以它為準\n\n' "$f"; break; }
   done
   git -C "$ROOT" show "$MAIN_REF:.fleet/rules/$1.md" 2>/dev/null || echo "（沒有 $1 的專案規則）"
-  if f=$(git -C "$ROOT" show "$MAIN_REF:.fleet/glossary.md" 2>/dev/null); then printf '\n%s\n' "$f"; fi
   [ "$1" = lead ] || [ "$1" = planner ] || return 0
   printf '\n## 決策紀錄（用 git show %s:<路徑> 看全文）\n' "$MAIN_REF"
   git -C "$ROOT" ls-tree -r --name-only "$MAIN_REF" .fleet/decisions 2>/dev/null | while IFS= read -r f; do
@@ -631,8 +630,8 @@ nearest_base() { # commit
 distance() { git -C "$ROOT" rev-list --left-right --count "$1...$2" | awk '{ print $2 * 1000000 + $1 }'; }
 retro_problems() { # commit
   local extra leak ref; ref=$(nearest_base "$1")
-  extra=$(changed_files "$ref" "$1" | grep -Ev '^(\.fleet/(rules|decisions|retro)/|\.fleet/glossary\.md$|(.*/)?CLAUDE\.md$)' || true)
-  [ -z "$extra" ] || printf 'retro 分支只能修改 .fleet 的 rules、decisions、retro、glossary.md 與 CLAUDE.md，多出：%s\n' "$extra"
+  extra=$(changed_files "$ref" "$1" | grep -Ev '^(\.fleet/(rules|decisions|retro)/|(.*/)?CLAUDE\.md$)' || true)
+  [ -z "$extra" ] || printf 'retro 分支只能修改 .fleet 的 rules、decisions、retro 與 CLAUDE.md，多出：%s\n' "$extra"
   leak=$(gdiff "$ref...$1" | scan_text) || printf 'retro 內容含有機密，或 gitleaks 無法執行：\n%s\n' "$leak"
 }
 # 列出還不能 push 或開 MR 的原因，沒有問題就不輸出
@@ -676,9 +675,9 @@ cmd_mr_check() {
   echo "可以開 MR"
 }
 mr_text() { # 需求目錄
-  local d=$1 key base a k; key=$(state_get "$d" .jira); base=$(cfg '.jira_base_url // empty')
+  local d=$1 key base a k; key=$(state_get "$d" .jira)
   {
-    [ -z "$key" ] || echo "Jira：${base:+${base%/}/browse/}$key"
+    [ -z "$key" ] || echo "Jira：$key"
     echo; [ ! -s "$d/spec.md" ] || cat "$d/spec.md"
     a=$(open_questions "$d" 可假設)
     [ -z "$a" ] || printf '\n## 待確認的假設\n\n%s\n' "$a"

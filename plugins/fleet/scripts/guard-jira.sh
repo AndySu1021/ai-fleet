@@ -4,8 +4,8 @@
 . "$(dirname "$0")/lib.sh"
 hook_init
 tool=$(in_json .tool_name)
-# 使用者自己另外連接的 Atlassian，只在 fleet 角色執行時限制
-case $tool in mcp__plugin_fleet_*) ;; *) [ -n "$ROLE" ] || exit 0 ;; esac
+# 使用者自己連接的 Atlassian，只在 fleet 角色執行時限制
+[ -n "$ROLE" ] || exit 0
 name=${tool##*__}
 case $name in
   get*|search*|lookup*|fetch|atlassianUserInfo) exit 0 ;;

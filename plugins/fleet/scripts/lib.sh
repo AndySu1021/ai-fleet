@@ -245,7 +245,7 @@ role_may() { # role 相對路徑；不行時印出原因並回傳 1
   case $1 in
     lead) case $2 in
         "$ART_REL"/*) return 0 ;;
-        .fleet/rules/*|.fleet/decisions/*|.fleet/retro/*|.fleet/glossary.md|CLAUDE.md|*/CLAUDE.md)
+        .fleet/rules/*|.fleet/decisions/*|.fleet/retro/*|CLAUDE.md|*/CLAUDE.md)
           case $(git -C "$ROOT" branch --show-current) in fleet-retro/*) return 0 ;; esac
           echo "規則要由使用者核准才生效，只能在 fleet-retro/ 分支修改"; return 1 ;;
       esac; echo "產品程式碼請交給 rd"; return 1 ;;

@@ -97,7 +97,7 @@ ok "docs 沒被動到" 0 test "$(ls docs)" = a.md
 ok "init 可重複執行" 0 fleetctl init
 ok "pre-push 已安裝" 0 test -x .git/hooks/pre-push
 printf 'echo RUN >>%s/e2e.runs\nexit 0\n' "$TMP" >scripts/e2e.sh
-jq --argjson t "$TOOLS" '.tools=$t | .commands.unit="go test ./..." | .jira_base_url="https://x.atlassian.net/" | .require_worktree=false' .fleet/config.json >c && mv c .fleet/config.json
+jq --argjson t "$TOOLS" '.tools=$t | .commands.unit="go test ./..." | .require_worktree=false' .fleet/config.json >c && mv c .fleet/config.json
 commit init; CLAUDECODE='' git push -q origin main 2>/dev/null; git fetch -q; git remote set-head origin main
 ok "remote 有 main" 0 git rev-parse -q --verify origin/main
 
@@ -266,7 +266,7 @@ echo "log SECRET-IN-TEXT" >$F/qa-report.md; ok "MR 描述有機密不會輸出" 
 mv "$T/origin.git" "$T/gone.git"; only "無法從 GitLab"; mv "$T/gone.git" "$T/origin.git"
 printf '\n/merge\n  /assign @all\n/api/orders 路徑\n' >>$F/review.md; ok "MR 描述" 0 fleetctl mr-body
 says "跳脫快速指令" '\/merge'; says "跳脫縮排的" '\/assign @all'; says "一般路徑不動" "
-/api/orders"; says "Jira 連結" "https://x.atlassian.net/browse/PROJ-12"; says "檢查紀錄" "- e2e：PASS（全新 checkout）"; says "寫明沒檢查 API" "沒有設定 api_spec"; restore
+/api/orders"; says "Jira 票號" "Jira：PROJ-12"; says "檢查紀錄" "- e2e：PASS（全新 checkout）"; says "寫明沒檢查 API" "沒有設定 api_spec"; restore
 
 # ==== push：由 git 的 pre-push hook 把關 ====
 B=fleet/PROJ-12-export-csv
@@ -553,10 +553,7 @@ q fleetctl done; start BUG-71 tog --bug; F=tmp/fleet/BUG-71-tog; mkdir -p test/e
 B71=$(jq -r .body <<<"$(jq -n --arg b "$(cd "$P/tools/fleetcheck" && go run . body -repo "$T/app" -base HEAD -spec '' -name TestTog | sed -n 's/^F\t//p')" '{body:$b}')")
 jq -n --arg b "$B71" '{base:"x",result:"REPRODUCED",package:"--e2e",test:"TestTog",body:$b}' >$F/evidence/repro.json; echo '--- PASS: TestTog (0s)' >$F/evidence/e2e.log
 q git switch -q main; setcfg '.e2e=false'; q git switch -q fleet/BUG-71-tog; ok "關閉後不能拿舊的 e2e 紀錄當成通過" 1 fleetctl verify; says "說明" "但 e2e 已關閉"; ok "也不能用 e2e 重現" 1 fleetctl repro --e2e TestTog; says "說明" "已在主分支"
-# 名詞表
-q fleetctl done; git switch -q --no-track -c fleet-retro/G1 origin/main; echo '- st：出貨狀態' >.fleet/glossary.md; ok "retro 可以寫名詞表" 0 file fleet:lead "$PWD/.fleet/glossary.md"; ok "rd 不行" 2 file fleet:rd "$PWD/.fleet/glossary.md"
-commit g; ok "名詞表可以 push" 0 push origin HEAD; ok "合併前沒有作用" 0 fleetctl rules rd; silent "名詞" "出貨狀態"
-q git switch -q main; git merge -q fleet-retro/G1; CLAUDECODE='' git push -q origin main 2>/dev/null; git fetch -q; for r in lead planner rd qa reviewer; do ok "$r 讀得到名詞表" 0 fleetctl rules $r; says "$r" "出貨狀態"; done
+q fleetctl done; q git switch -q main
 setcfg '.e2e=true'
 
 # ==== 多個 release 分支、多個服務的專案 ====
@@ -606,13 +603,13 @@ q git switch -q r0067/feat/doc-x; q fleetctl use doc-x; git update-ref -d refs/r
 cd "$T/app" || exit 1; CLAUDE_PROJECT_DIR=$T/app
 
 # ==== 其他 ====
-ok "可以讀票" 0 jira "" mcp__plugin_fleet_atlassian__getJiraIssue
+ok "可以讀票" 0 jira "" mcp__atlassian__getJiraIssue
 for t in addCommentToJiraIssue editJiraIssue createJiraIssue transitionJiraIssue; do
-  ok "lead 寫 $t 要確認" 0 jira fleet:lead mcp__plugin_fleet_atlassian__$t; says "確認視窗" '"permissionDecision": "ask"'; says "顯示內容" "留言內容-XYZ"; says "顯示工具" "$t"
-  for r in fleet:rd fleet:qa fleet:planner fleet:reviewer ""; do ok "${r:-沒有角色}不能 $t" 2 jira "$r" mcp__plugin_fleet_atlassian__$t; done
+  ok "lead 寫 $t 要確認" 0 jira fleet:lead mcp__atlassian__$t; says "確認視窗" '"permissionDecision": "ask"'; says "顯示內容" "留言內容-XYZ"; says "顯示工具" "$t"
+  for r in fleet:rd fleet:qa fleet:planner fleet:reviewer; do ok "$r 不能 $t" 2 jira "$r" mcp__atlassian__$t; done
 done
-ok "不認得的工具" 2 jira fleet:lead mcp__plugin_fleet_atlassian__doAnything
-ok "讀票不需確認" 0 jira fleet:lead mcp__plugin_fleet_atlassian__getJiraIssue; silent "讀票" "ask"
+ok "不認得的工具" 2 jira fleet:lead mcp__atlassian__doAnything
+ok "讀票不需確認" 0 jira fleet:lead mcp__atlassian__getJiraIssue; silent "讀票" "ask"
 ok "其他 Atlassian 連線不影響一般使用" 0 jira "" mcp__atlassian__createJiraIssue; ok "fleet 子角色不能用它寫入" 2 jira fleet:rd mcp__jira__createIssue
 printf 'package app\nfunc  X( ) {}\n' >y.go; hook go-format.sh fleet:rd '{tool_input:{file_path:$p}}' --arg p "$PWD/y.go"; ok "自動 gofmt" 0 test -z "$(gofmt -l y.go)"; rm y.go
 cp .fleet/config.json "$T/cfg"; echo '{壞掉' >.fleet/config.json; commit broken; CLAUDECODE='' git push -q --no-verify origin main 2>/dev/null; git fetch -q

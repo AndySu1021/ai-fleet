@@ -13,7 +13,7 @@ plugin 只包含流程與關卡，不包含任何專案的規則。專案自己�
 |---|---|
 | `CLAUDE.md` | 架構、寫法、命名、上線環境。**和 plugin 的通用建議衝突時，以它為準** |
 | `.fleet/config.json` | 指令、分支規則、API 定義檔位置、要開哪些檢查 |
-| `.fleet/rules/`、`.fleet/glossary.md` | 使用過程中學到、你核准過的規則 |
+| `.fleet/rules/` | 使用過程中學到、你核准過的規則 |
 
 換專案時執行一次 `/fleet:init`，不用改 plugin。
 
@@ -80,6 +80,14 @@ claude plugin list          # 確認版本號
 
 它只會補上缺少的檔案、`.gitignore` 與 git 的 pre-push hook，不會覆蓋你們改過的設定。
 完成後 commit 並合併到主分支，因為新的 worktree 是從遠端主分支建立的。
+
+### 從 0.9.0 更新到 0.10.0
+
+plugin 不再附帶 Atlassian MCP。要讓 AI 讀 Jira 票的人，自己安裝 Atlassian MCP（或任何 Jira 工具）；沒有安裝時，`/fleet:start` 會請你貼上票的內容。寫入 Jira 的限制不變：fleet 角色不能寫，lead 寫入要你確認。
+
+`.fleet/config.json` 的 `jira_base_url` 與 `branch_prefix` 已移除，留著也不影響。MR 描述的 Jira 欄位只寫票號；沒有設定 `branch_name` 時，分支固定是 `fleet/<需求名稱>`。
+
+`.fleet/glossary.md` 不再讀取：請把內容搬到 `CLAUDE.md`（名詞多的話，用 `@` 引用另一個檔案），再刪除該檔。之後 retro 提出的名詞也會寫進 `CLAUDE.md`。
 
 ### 從 0.8.0 更新到 0.9.0
 
@@ -165,11 +173,11 @@ bug 票的差別：先查根本原因再請你核准，修之前要有「會失�
 
 worktree 在 `.claude/worktrees/<編號>/`。MR 合併後用 `git worktree remove .claude/worktrees/<編號>` 清除。
 
-第一次讀 Jira 時，用 `/mcp` 登入自己的帳號。中途離開後，重新啟動並輸入 `/fleet:start PROJ-123` 就會接續。
+Jira 票由你自己安裝的 Atlassian MCP 讀取，沒有安裝時會請你貼上票的內容。中途離開後，重新啟動並輸入 `/fleet:start PROJ-123` 就會接續。
 
 你要做的事：回答技術問題、把業務問題轉給 PM、核准規格、合併 MR、核准 retro 提出的規則。
 
-AI 看不懂既有的函式、參數或欄位，而且答案會影響做法時，會先查程式與 git 紀錄，查不到才一次問完。你的回答會在同一張票寫成註解；不適合寫註解的，由 retro 放進 `.fleet/glossary.md`，所有角色都會讀。這部分靠 AI 遵守，不是程式強制。
+AI 看不懂既有的函式、參數或欄位，而且答案會影響做法時，會先查程式與 git 紀錄，查不到才一次問完。你的回答會在同一張票寫成註解；不適合寫註解的，由 retro 寫進 `CLAUDE.md`，所有角色都會讀。這部分靠 AI 遵守，不是程式強制。
 
 ## 檔案放哪裡
 
@@ -177,7 +185,6 @@ AI 看不懂既有的函式、參數或欄位，而且答案會影響做法時�
 |---|---|---|
 | `tmp/fleet/<需求>/` | 原始需求、問題、規格、計畫、測試與審核紀錄 | 否，規格與結論會寫進 MR 描述 |
 | `.fleet/config.json` | 指令、分支規則、API 定義、e2e 開關、退回上限 | 是 |
-| `.fleet/glossary.md` | 專案名詞與欄位說明 | 是 |
 | `.fleet/rules/`、`.fleet/decisions/`、`.fleet/retro/` | 學到的規則、決策、回顧 | 是 |
 
 `tmp/fleet` 可用 `artifacts_dir` 改到其他專案內的位置。在 worktree 裡的文件會自動同步到主工作目錄的 `tmp/fleet/`，所以 worktree 被刪除也能還原。換電腦或刪除主工作目錄的 `tmp/` 前，未開 MR 的需求文件要自己備份。

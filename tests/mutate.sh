@@ -130,7 +130,6 @@ e2e 開關寫錯也關閉|scripts/lib.sh|s/\.e2e == false/has("e2e") and .e2e !=
 關閉 e2e 時沒寫進 MR|bin/fleetctl|s/\[ -n "\$E2E" \] \|\| echo "- \*\*沒有檢查/true || echo "- **沒有檢查/
 關閉後拿舊的 e2e 紀錄|bin/fleetctl|s/if \[ "\$pkg" = --e2e \] && \[ -z "\$E2E" \]/if false/
 關閉後仍可單獨跑 e2e|bin/fleetctl|s/need_e2e\(\) \{.*?\n/need_e2e() { :; }\n/
-名詞表用分支的|bin/fleetctl|s/git -C "\$ROOT" show "\$MAIN_REF:\.fleet\/glossary\.md"/cat "\$ROOT\/.fleet\/glossary.md"/
 只檢查第一份 API 定義|bin/fleetctl|s/then \.\[\] else/then .[0] else/
 萬用字元不加檔名|tools/fleetcheck/main.go|s/many := .*?\n/many := false\n/
 移除整份定義不算|tools/fleetcheck/main.go|s/if !cur\.set\[file\]/if false/

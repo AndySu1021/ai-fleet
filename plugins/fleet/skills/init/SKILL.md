@@ -10,7 +10,7 @@ disable-model-invocation: true
 1. 確認在 git repo 內，而且工作目錄乾淨。有 `jq`、`glab`、`docker` 沒安裝就告訴使用者。
 2. 執行 `fleetctl init`。它只新增不存在的檔案，並列出略過的檔案。
 3. 讀專案的 `go.mod`、`Makefile`、`Dockerfile`、migration 目錄與設定載入方式，把範本改成這個專案能用的內容：
-   - `.fleet/config.json`：`commands.unit`、`commands.e2e`、`jira_base_url`（問使用者，例如 https://公司.atlassian.net）
+   - `.fleet/config.json`：`commands.unit`、`commands.e2e`
    - **先讀 `CLAUDE.md` 與 `Makefile`**，專案已有的指令與慣例直接沿用，不要另外發明。和使用者確認下面三項：
      - `base_branches`：從 release 分支開發時填樣式，例如 `["release/*"]`，建立需求時就要指定從哪一個開始。只有一個主分支就留空，並確認 `main_branch`。
      - `branch_name`：可用 `{key}`（票號）、`{slug}`、`{type}`（feat 或 fix）、`{base}`（基準分支的最後一段）。例如 `{base}/{type}/{key}_{slug}` 會是 `r0066/feat/PROJ-123_export-csv`。

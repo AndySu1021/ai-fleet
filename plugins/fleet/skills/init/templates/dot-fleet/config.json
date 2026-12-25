@@ -4,7 +4,6 @@
   "require_worktree": true,
   "base_branches": [],
   "branch_name": "fleet/{key}-{slug}",
-  "jira_base_url": "",
   "max_bounces": 3,
   "api_spec": "",
   "e2e": true,
